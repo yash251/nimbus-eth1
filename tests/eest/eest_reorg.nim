@@ -704,12 +704,8 @@ proc readValue*(
       of "disputed": val.disputed = r.parseString()
       of "status": val.status = Opt.some(r.readValue(PayloadExecutionStatus))
       of "latestValidHash": val.latestValidHash = r.parseString()
-      of "errorCode":
-        let w = r.parseAsString()
-        #debugEcho w.string
-        # val.errorCode = Opt.some(r.readValue(int))
-
-      #of "anyError": val.anyError = r.parseBool()
+      of "errorCode": val.errorCode = Opt.some(r.readValue(int))
+      of "anyError": val.anyError = r.parseBool()
       of "headMoved": val.headMoved = Opt.some(r.parseBool())
       of "validationError": val.validationError = Opt.some(r.parseString())
       of "payloadId": val.payloadId = r.parseString()
@@ -869,6 +865,40 @@ func buildSteps(steps: openArray[RawStep]): Result[seq[Step], string] =
     res.add(step)
   ok(move(res))
 
+func fcuVersion(com: CommonRef, number: uint64, time: EthTime): Opt[uint64] =
+  let fork = com.toHardFork(ForkDeterminationInfo(number: number, time: Opt.some(time)))
+  if fork <= London:
+    err()
+  elif fork == MergeFork:
+    ok(1'u64)
+  elif fork == Shanghai:
+    ok(2'u64)
+  elif fork in [Cancun, Prague, Osaka]:
+    ok(3'u64)
+  else:
+    ok(4'u64)
+
+proc sendForkchoiceUpdateToGenesis(env: ReorgEnv, unit: EngineReorgUnitEnv): Result[Observed, string] =
+  let
+    version = env.com.fcuVersion(0, unit.genesisBlockHeader.timestamp.EthTime).valueOr:
+      return err("fcu version not available")
+    state=ForkchoiceState(
+      headBlockHash: unit.genesisBlockHeader.hash,
+    )
+  env.sendFCU(version, state, Opt.none(PayloadAttributes))
+
+proc verifyGenesisBlockHash(env: ReorgEnv, observed: Observed): Result[void, string] =
+  if observed.status != Opt.some(PayloadExecutionStatus.valid):
+    return err("status not valid: " & $ observed.status)
+
+  let canon = ? env.client.canonicalHead(0'u64)
+  if observed.latestValidHash != canon:
+    return err("want: " & $env.genesisHash &
+      ", fcu: " & $observed.latestValidHash &
+      ", rpc: " & $canon
+    )
+  ok()
+
 proc processFile*(filePath: string, statelessEnabled = false, parallelEnabled = false, skipFiles: seq[string] = @[]) =
   let fixture = parseFixture(filePath, EngineReorgFixture)
   let fileName = filePath.splitPath().tail
@@ -886,9 +916,14 @@ proc processFile*(filePath: string, statelessEnabled = false, parallelEnabled = 
         let
           env = prepareReorgEnv(testUnit, header, statelessEnabled, parallelEnabled)
           steps = buildSteps(testUnit.steps).expect("no error")
+          observed = env.sendForkchoiceUpdateToGenesis(testUnit).expect("no error")
 
-        let testResult = env.runSteps(steps)
-        check testResult == Result[void, string].ok()
+        let verify = env.verifyGenesisBlockHash(observed)
+        check verify == Result[void, string].ok()
+
+        if verify.isOk:
+          let res = env.runSteps(steps)
+          check res == Result[void, string].ok()
 
         env.close()
 

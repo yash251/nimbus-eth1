@@ -41,7 +41,7 @@ type
     number*: Quantity
     gasLimit: Quantity
     gasUsed: Quantity
-    timestamp: Quantity
+    timestamp*: Quantity
     extraData: HistoricExtraData
     mixHash: Bytes32
     nonce: Bytes8
