@@ -172,7 +172,7 @@ endif
 
 ifeq ($(USE_JEMALLOC),1)
 JEMALLOC_TARGET := jemalloc
-JEMALLOC_NIM_PARAMS := --passL:$(CURDIR)/build/jemalloc/libjemalloc.a --passL:-Wl,-u,malloc
+JEMALLOC_NIM_PARAMS := -d:use_jemalloc --passL:$(CURDIR)/build/jemalloc/libjemalloc.a --passL:-Wl,-u,malloc
 endif
 
 T8N_PARAMS := -d:chronicles_default_output_device=stderr -d:use_system_rocksdb

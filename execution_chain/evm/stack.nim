@@ -23,6 +23,7 @@
 # * less redundant range checking - we have to perform range checks manually and
 #   the compiler is not able to remove them consistently even though we range
 #   check manually
+# * 32-byte alignment helps vector instruction optimization
 #
 # After calling `init`, the stack must be freed manually using `dispose`!
 
@@ -47,7 +48,7 @@ type
     len*: int
 
   EvmStackElement = object
-    data: UInt256
+    data {.align: 32.}: UInt256
 
   EvmStackInts = uint64 | uint | int | GasInt
 
@@ -146,11 +147,13 @@ template pop*(stack: EvmStack): EvmResult[void] =
     s.len -= 1
     EvmResultVoid.ok()
 
+const evmStackAlignPadding = when defined(use_jemalloc): 0 else: 31
+
 proc init*(_: type EvmStack): EvmStack =
-  let memory = c_malloc(evmStackSize * sizeof(EvmStackElement))
+  let memory = c_malloc(evmStackSize * sizeof(EvmStackElement) + evmStackAlignPadding)
 
   EvmStack(
-    values: cast[ptr EvmStackElement](memory),
+    values: cast[ptr EvmStackElement](((cast[uint](memory) + 31) div 32) * 32) ,
     memory: memory, # Need to free the same pointer that we got from malloc
     len: 0,
   )
