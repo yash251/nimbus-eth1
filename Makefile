@@ -80,6 +80,7 @@ endif
 	libnimbus.a \
 	libbacktrace \
 	rocksdb \
+	jemalloc \
 	dist-linux-amd64 \
 	dist-linux-arm64 \
 	dist-windows-amd64 \
@@ -163,6 +164,17 @@ ifeq ($(BOEHM_GC),1)
 NIM_PARAMS += --mm:boehm
 endif
 
+ifneq (, $(findstring linux, $(OS_PLATFORM)))
+ifneq (, $(filter x86_64 aarch64, $(firstword $(subst -, ,$(OS_PLATFORM)))))
+USE_JEMALLOC ?= 1
+endif
+endif
+
+ifeq ($(USE_JEMALLOC),1)
+JEMALLOC_TARGET := jemalloc
+JEMALLOC_NIM_PARAMS := --passL:$(CURDIR)/build/jemalloc/libjemalloc.a --passL:-Wl,-u,malloc
+endif
+
 T8N_PARAMS := -d:chronicles_default_output_device=stderr -d:use_system_rocksdb
 
 ifeq ($(USE_LIBBACKTRACE), 0)
@@ -211,10 +223,10 @@ $(TOOLS): | build deps rocksdb
 
 tools: | $(TOOLS)
 
-nimbus nimbus_execution_client: | build deps rocksdb
+nimbus nimbus_execution_client: | build deps rocksdb $(JEMALLOC_TARGET)
 	+ echo -e $(BUILD_MSG) "build/$@" && \
 		MAKE="$(MAKE)" V="$(V)" $(ENV_SCRIPT) vendor/nimbus-eth2/scripts/compile_nim_program.sh \
-		$@ "execution_chain/$@.nim" $(NIM_PARAMS) -d:chronicles_log_level=TRACE && \
+		$@ "execution_chain/$@.nim" $(NIM_PARAMS) $(JEMALLOC_NIM_PARAMS) -d:chronicles_log_level=TRACE && \
 		echo -e $(BUILD_END_MSG) "build/$@"
 
 check_revision: nimbus_execution_client
@@ -239,6 +251,9 @@ else
 	@echo "Using system RocksDB"
 endif
 endif
+
+jemalloc:
+	+ $(MAKE) --no-print-directory -f scripts/jemalloc/jemalloc.mk CC="$(CC)"
 
 eest:
 	scripts/eest_ci_cache.sh
@@ -547,7 +562,7 @@ txparse: | build deps
 
 # usual cleaning
 clean: | clean-common
-	rm -rf build/{nimbus,nimbus_execution_client,nimbus_portal_client,fluffy,portal_bridge,libverifproxy,nimbus_verified_proxy,$(TOOLS_CSV),$(PORTAL_TOOLS_CSV),all_tests,test_kvstore_rocksdb,test_rpc,all_portal_tests,all_history_network_custom_chain_tests,test_portal_testnet,utp_test_app,utp_test,*.dSYM}
+	rm -rf build/{nimbus,nimbus_execution_client,nimbus_portal_client,fluffy,portal_bridge,libverifproxy,nimbus_verified_proxy,$(TOOLS_CSV),$(PORTAL_TOOLS_CSV),all_tests,test_kvstore_rocksdb,test_rpc,all_portal_tests,all_history_network_custom_chain_tests,test_portal_testnet,utp_test_app,utp_test,jemalloc,*.dSYM}
 	rm -rf tools/t8n/{t8n,t8n_test}
 	rm -rf tools/evmstate/{evmstate,evmstate_test}
 	rm -rf tests/fixtures/eest

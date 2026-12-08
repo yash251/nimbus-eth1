@@ -80,6 +80,7 @@ in stdenv.mkDerivation rec {
     "V=${toString verbosity}"
     # Built from nimbus-build-system via flake.
     "USE_SYSTEM_NIM=1"
+    "USE_JEMALLOC=0"
   ] ++ optionals dynamicRocksDB [
     "USE_SYSTEM_ROCKSDB=1"
   ];
